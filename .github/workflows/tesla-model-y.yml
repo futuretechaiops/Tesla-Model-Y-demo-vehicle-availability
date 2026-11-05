@@ -1,9 +1,13 @@
-name: Tesla Model Y pickup watch (RG24 9YR)
+name: Tesla Model Y pickup watch
 
 on:
   schedule:
     - cron: '*/15 * * * *'   # GitHub may delay scheduled runs; 5 min is the minimum
   workflow_dispatch:
+    inputs:
+      postcode:
+        description: Registration postcode
+        default: 'RG24 9RE'
 
 concurrency: tesla-watch
 
@@ -13,10 +17,10 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest   # Tesla blocks GitHub-hosted IPs; change to self-hosted
     timeout-minutes: 20
     env:
-      POSTCODE: 'RG24 9YR'
+      POSTCODE: ${{ inputs.postcode || 'RG24 9RE' }}
       MODEL: my
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -37,7 +41,7 @@ jobs:
           gh label create tesla-watch --color 0E8A16 2>/dev/null || true
           N=$(gh issue list --label tesla-watch --state open --json number -q '.[0].number')
           if [ -z "$N" ]; then
-            gh issue create --label tesla-watch --title "Model Y available for pickup - RG24 9YR" \
+            gh issue create --label tesla-watch --title "Model Y available for pickup - $POSTCODE" \
               --body "$(cat report.md)"$'\n\n'"<!-- key:$KEY -->"
           elif ! gh issue view "$N" --json body -q .body | grep -qF "key:$KEY"; then
             gh issue comment "$N" --body-file report.md
