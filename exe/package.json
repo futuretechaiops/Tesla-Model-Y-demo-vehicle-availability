@@ -1,0 +1,12 @@
+{
+  "name": "tesla-model-y-check",
+  "version": "1.0.0",
+  "main": "check.js",
+  "bin": "check.js",
+  "dependencies": {
+    "puppeteer-core": "25.16.0"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "6.25.0"
+  }
+}
