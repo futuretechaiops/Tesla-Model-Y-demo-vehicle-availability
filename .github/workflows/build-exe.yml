@@ -1,0 +1,23 @@
+name: Build Windows exe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+        working-directory: exe
+      - run: npx pkg . --targets node22-win-x64 --output dist/tesla-check.exe
+        working-directory: exe
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "exe-${{ github.run_number }}" exe/dist/tesla-check.exe --title "tesla-check.exe (build ${{ github.run_number }})" --notes "Windows 64-bit. Needs Edge or Chrome installed."
