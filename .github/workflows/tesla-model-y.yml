@@ -1,0 +1,49 @@
+name: Tesla Model Y pickup watch (RG24 9YR)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # GitHub may delay scheduled runs; 5 min is the minimum
+  workflow_dispatch:
+
+concurrency: tesla-watch
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTCODE: 'RG24 9YR'
+      MODEL: my
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-save playwright@1.48.0 && npx playwright install --with-deps chromium
+
+      - id: check
+        run: node scripts/check.mjs
+
+      # Notify via GitHub: a new issue emails/pushes repo watchers; a comment re-notifies when the set changes.
+      - name: Notify
+        if: steps.check.outputs.count != '0'
+        env:
+          KEY: ${{ steps.check.outputs.key }}
+        run: |
+          gh label create tesla-watch --color 0E8A16 2>/dev/null || true
+          N=$(gh issue list --label tesla-watch --state open --json number -q '.[0].number')
+          if [ -z "$N" ]; then
+            gh issue create --label tesla-watch --title "Model Y available for pickup - RG24 9YR" \
+              --body "$(cat report.md)"$'\n\n'"<!-- key:$KEY -->"
+          elif ! gh issue view "$N" --json body -q .body | grep -qF "key:$KEY"; then
+            gh issue comment "$N" --body-file report.md
+            gh issue edit "$N" --body "$(cat report.md)"$'\n\n'"<!-- key:$KEY -->"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: results.json, if-no-files-found: ignore }
