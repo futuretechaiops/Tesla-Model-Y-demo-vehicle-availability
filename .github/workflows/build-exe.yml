@@ -15,7 +15,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm install
         working-directory: exe
-      - run: npx pkg . --targets node22-win-x64 --output dist/tesla-check.exe
+      # --no-bytecode: cross-building V8 bytecode on Linux produces an exe that crashes on Windows
+      - run: npx pkg . --targets node22-win-x64 --no-bytecode --public-packages "*" --public --output dist/tesla-check.exe
         working-directory: exe
       - name: Publish release
         env:
