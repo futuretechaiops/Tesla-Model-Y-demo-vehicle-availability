@@ -38,7 +38,7 @@ async function main() {
   if (!exe) throw new Error('No Edge/Chrome found. Set BROWSER_PATH to its .exe');
   console.log('Browser:', exe);
 
-  const browser = await puppeteer.launch({ executablePath: exe, headless: false, defaultViewport: null, args: ['--window-size=1200,900'] });
+  const browser = await puppeteer.launch({ executablePath: exe, headless: false, defaultViewport: null, userDataDir: path.join(DIR, 'browser-profile'), args: ['--window-size=1200,900', '--no-first-run', '--no-default-browser-check'] });
   page = (await browser.pages())[0] || (await browser.newPage());
   await page.goto(`https://www.tesla.com/en_GB/inventory/new/my?arrangeby=plh&zip=${encodeURIComponent(postcode)}&PaymentType=cash`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await sleep(5000);
