@@ -12,7 +12,8 @@ const SHOT = path.join(DIR, 'tesla-error.png');
 const DBF = path.join(DIR, 'tesla-db.json');
 const RECHECK_MS = 24 * 3600 * 1000; // an "unavailable" answer is trusted for 24h, then re-checked
 const stamp = () => new Date().toISOString();
-const write = (s) => { try { fs.appendFileSync(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
+const write = (s) => { try { fs.appendFileSynconst DBF = path.join(DIR, 'tesla-db.json');
+const PROFILE = path.join(os.tmpdir(), 'tesla-check-' + Date.now()); // fresh profile each run: a stuck Edge from an earlier run cannot block this onec(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
 try { fs.writeFileSync(LOG, ''); } catch (e) { /* ignore */ }
 const out = console.log, err = console.error;
 console.log = (...a) => { write(`[${stamp()}] ${a.join(' ')}`); out(...a); };
@@ -37,7 +38,7 @@ const BROWSERS = [
 const NO_PICKUP = /not available for your registration postal code/i;
 const ask = (q) => new Promise((r) => { const i = readline.createInterface({ input: process.stdin, output: process.stdout }); i.question(q, (a) => { i.close(); r(a); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let page;
+let page, browser;
 
 // 'unavailable' = Tesla says no; 'available' = page confirms OUR postcode and shows no error; anything else = 'unknown'.
 // The order page first shows a postcode form ("Required Submit") before it finishes loading, so absence of the error is not enough.
@@ -72,7 +73,7 @@ async function main() {
   if (!exe) throw new Error('No Edge/Chrome found. Set BROWSER_PATH to its .exe');
   console.log('Browser:', exe);
 
-  const browser = await puppeteer.launch({ executablePath: exe, headless: false, defaultViewport: null, userDataDir: path.join(DIR, 'browser-profile'), args: ['--window-size=1200,900', '--no-first-run', '--no-default-browser-check'] });
+  browser = await puppeteer.launch({ executablePath: exe, headless: false, defaultViewport: null, userDataDir: PROFILE, args: ['--window-size=1200,900', '--no-first-run', '--no-default-browser-check'] });
   page = (await browser.pages())[0] || (await browser.newPage());
   await page.goto(`https://www.tesla.com/en_GB/inventory/new/my?arrangeby=plh&zip=${encodeURIComponent(postcode)}&PaymentType=cash`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await sleep(5000);
@@ -123,4 +124,4 @@ main()
     try { if (page) { await page.screenshot({ path: SHOT }); console.log('Saved screenshot:', SHOT); } } catch (x) { /* ignore */ }
     console.log('\nSomething went wrong. Please send the file tesla-log.txt (and tesla-error.png if present) from the exe folder.');
   })
-  .finally(async () => { await ask('\nPress Enter to close...'); process.exit(0); });
+  .finally(async () => { try { if (browser) await browser.close(); } catch (x) { /* already closed */ } try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (x) { /* ignore */ } await ask('\nPress Enter to close...'); process.exit(0); });
