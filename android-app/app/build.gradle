@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.modelywatch.app'
+    compileSdk 33
+    defaultConfig {
+        applicationId 'com.modelywatch.app'
+        minSdk 26
+        targetSdk 33
+        versionCode 6
+        versionName '0.8'
+    }
+}
+
+dependencies {
+    implementation 'androidx.work:work-runtime:2.7.1'
+}
