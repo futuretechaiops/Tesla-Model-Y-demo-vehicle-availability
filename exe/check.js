@@ -10,10 +10,10 @@ const DIR = process.pkg ? path.dirname(process.execPath) : __dirname;
 const LOG = path.join(DIR, 'tesla-log.txt');
 const SHOT = path.join(DIR, 'tesla-error.png');
 const DBF = path.join(DIR, 'tesla-db.json');
+const PROFILE = path.join(os.tmpdir(), 'tesla-check-' + Date.now()); // fresh profile each run: a stuck Edge from an earlier run cannot block this one
 const RECHECK_MS = 24 * 3600 * 1000; // an "unavailable" answer is trusted for 24h, then re-checked
 const stamp = () => new Date().toISOString();
-const write = (s) => { try { fs.appendFileSynconst DBF = path.join(DIR, 'tesla-db.json');
-const PROFILE = path.join(os.tmpdir(), 'tesla-check-' + Date.now()); // fresh profile each run: a stuck Edge from an earlier run cannot block this onec(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
+const write = (s) => { try { fs.appendFileSync(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
 try { fs.writeFileSync(LOG, ''); } catch (e) { /* ignore */ }
 const out = console.log, err = console.error;
 console.log = (...a) => { write(`[${stamp()}] ${a.join(' ')}`); out(...a); };
@@ -124,4 +124,8 @@ main()
     try { if (page) { await page.screenshot({ path: SHOT }); console.log('Saved screenshot:', SHOT); } } catch (x) { /* ignore */ }
     console.log('\nSomething went wrong. Please send the file tesla-log.txt (and tesla-error.png if present) from the exe folder.');
   })
-  .finally(async () => { try { if (browser) await browser.close(); } catch (x) { /* already closed */ } try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (x) { /* ignore */ } await ask('\nPress Enter to close...'); process.exit(0); });
+  .finally(async () => {
+    try { if (browser) await browser.close(); } catch (x) { /* already closed */ }
+    try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (x) { /* ignore */ }
+    await ask('\nPress Enter to close...'); process.exit(0);
+  });
