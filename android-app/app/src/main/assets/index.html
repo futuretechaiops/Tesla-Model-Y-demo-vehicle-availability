@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Y Watch</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Roboto", "Segoe UI", sans-serif;
+         background: #171a20; color: #f4f4f4; }
+  header { padding: 20px 18px 14px; border-bottom: 1px solid #2e333d; }
+  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+  .sub { color: #9aa0aa; font-size: 13px; }
+  #controls { padding: 14px 18px 0; }
+  #pcrow { display: flex; gap: 8px; margin: 10px 18px 0; }
+  #pcInput { flex: 1; padding: 10px 12px; font-size: 15px; letter-spacing: 1px;
+             background: #21252d; color: #f4f4f4; border: 1px solid #3a404c;
+             border-radius: 8px; text-transform: uppercase; }
+  #savePc { padding: 10px 16px; font-size: 14px; font-weight: 600; background: #2e333d;
+            color: #f4f4f4; border: 0; border-radius: 8px; }
+  #pcMsg { margin: 6px 18px 0; font-size: 12px; color: #9aa0aa; min-height: 14px; }
+  #autoRow { display: flex; align-items: center; gap: 8px; margin: 8px 18px 0; }
+  #autoLine { flex: 1; font-size: 12px; color: #9aa0aa; }
+  #resumeBtn { padding: 8px 14px; font-size: 13px; font-weight: 600; background: #b3812f;
+               color: #171a20; border: 0; border-radius: 8px; }
+  #checkBtn { width: 100%; padding: 14px; font-size: 16px; font-weight: 600;
+              background: #3e6ae1; color: #fff; border: 0; border-radius: 8px; }
+  #checkBtn:disabled { background: #2e333d; color: #9aa0aa; }
+  #controls { display: flex; gap: 8px; }
+  #controls #checkBtn { flex: 1; }
+  #stopBtn { display: none; padding: 14px 18px; font-size: 16px; font-weight: 600;
+             background: #b3362f; color: #fff; border: 0; border-radius: 8px; }
+  #status { margin: 12px 18px 4px; padding: 10px 12px; font-size: 13px; line-height: 1.45;
+            background: #21252d; border-radius: 8px; color: #cfd3da; min-height: 20px; }
+  #results { padding: 8px 18px 24px; }
+  .car { margin-top: 12px; padding: 12px 14px; background: #21252d; border-radius: 10px;
+         border-left: 4px solid #565c66; }
+  .car.yes { border-left-color: #3ba55d; }
+  .car.no  { border-left-color: #b3362f; }
+  .car.err { border-left-color: #c49a3a; }
+  .car.review { border-left-color: #b3812f; }
+  .car .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .car .trim { font-weight: 600; font-size: 15px; }
+  .car .price { color: #cfd3da; font-size: 14px; white-space: nowrap; }
+  .badge { display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px;
+           font-size: 12px; font-weight: 700; letter-spacing: .3px; }
+  .badge.yes { background: #1e4d2f; color: #7ee2a3; }
+  .badge.no  { background: #4d2320; color: #f29b94; }
+  .badge.err { background: #4d3f1e; color: #e8c96a; }
+  .badge.review { background: #4d3a1e; color: #f0c061; }
+  .car .pickup { margin-top: 8px; font-size: 12.5px; color: #9aa0aa; line-height: 1.4;
+                 white-space: pre-wrap; word-break: break-word; }
+  .car a { display: inline-block; margin-top: 8px; color: #6f97f0; font-size: 13px; }
+  .meta { color: #9aa0aa; font-size: 12px; margin-top: 4px; }
+  #history { padding: 0 18px 28px; }
+  #history h2 { font-size: 15px; margin: 18px 0 8px; }
+  .sortRow { display: flex; gap: 6px; margin-bottom: 8px; }
+  .sortRow button { padding: 6px 12px; font-size: 12px; font-weight: 600; background: #2e333d;
+                    color: #cfd3da; border: 0; border-radius: 6px; }
+  .sortRow button.active { background: #3e6ae1; color: #fff; }
+  .runLine { font-size: 12px; color: #9aa0aa; padding: 6px 0; border-bottom: 1px solid #21252d; }
+  .histCar { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0;
+             border-bottom: 1px solid #21252d; font-size: 13px; }
+  .histCar .l { color: #cfd3da; }
+  .histCar .r { color: #9aa0aa; font-size: 12px; text-align: right; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Model Y Watch</h1>
+  <div class="sub">New UK inventory &middot; pickup eligibility for <span id="pc">RG24 9RE</span></div>
+</header>
+<div id="controls">
+  <button id="checkBtn" onclick="startCheck()">Check now</button>
+  <button id="stopBtn" onclick="stopCheck()">Stop</button>
+</div>
+<div id="pcrow">
+  <input id="pcInput" maxlength="8" spellcheck="false" autocomplete="off" value="RG24 9RE" aria-label="Postcode">
+  <button id="savePc" onclick="savePc()">Save</button>
+</div>
+<div id="pcMsg">Postcode for checks. Automatic checks run at most 3 times a day (Android may delay them); they scan up to 20 listings, lowest priced first - use Check now for a fuller scan. If Tesla refuses access, automatic checks pause until you resume them below. Checked cars are remembered for 12 hours per postcode and show their original check time.</div>
+<div id="autoRow">
+  <span id="autoLine">Automatic checks: status appears here after the first scheduled run.</span>
+  <button id="resumeBtn" onclick="resumeAuto()" style="display:none">Resume automatic checks</button>
+</div>
+<div id="status">Tap "Check now" to scan Tesla's new Model Y inventory. Each car's order page is opened and its Pickup Location section read. Cars are marked NOT AVAILABLE only on Tesla's own refusal wording; everything else is REVIEW - always confirm pickup on the order page before acting. A full check takes a few minutes.</div>
+<div id="results"></div>
+<div id="history">
+  <h2>History</h2>
+  <div class="sortRow">
+    <button id="sortTs" onclick="loadHistory('ts')">Newest</button>
+    <button id="sortPrice" onclick="loadHistory('price')">Price</button>
+    <button id="sortState" onclick="loadHistory('state')">State</button>
+  </div>
+  <div id="histCars"></div>
+  <div id="histRuns" style="margin-top:10px"></div>
+</div>
+<script>
+  var btn = document.getElementById('checkBtn');
+  function startCheck() {
+    if (window.Android) { window.Android.startCheck(); }
+    else { demo(); }
+  }
+  function busy(b) { btn.disabled = !!b; btn.textContent = b ? 'Checking...' : 'Check now';
+    document.getElementById('stopBtn').style.display = b ? 'inline-block' : 'none'; }
+  function stopCheck() {
+    if (window.Android && window.Android.stopCheck) { window.Android.stopCheck(); }
+    else { setStatus('Stopping - the check will halt at the next safe point. The automatic schedule is unaffected.'); }
+  }
+  function setStatus(t) { document.getElementById('status').textContent = t; }
+  function clearResults() { document.getElementById('results').innerHTML = ''; }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function gbp(n) { try { return '£' + Number(n).toLocaleString('en-GB'); } catch (e) { return '£' + n; } }
+  // Deliberately no "available" state: rendered non-negative content is always REVIEW.
+  var STATES = { no: ['no', 'NOT AVAILABLE FOR YOUR POSTCODE'],
+                 review: ['review', 'REVIEW PICKUP DETAILS'],
+                 error: ['err', 'COULD NOT CHECK'] };
+  function addResult(r) {
+    var st = STATES[r.state] || STATES.review;
+    var cls = st[0], label = st[1];
+    if (r.state === 'no') { label = 'NOT AVAILABLE FOR ' + document.getElementById('pc').textContent; }
+    var demo = r.demo ? ' &middot; demo, ' + Number(r.miles).toLocaleString('en-GB') + ' mi' : '';
+    var remembered = '';
+    if (r.cachedWhen && r.cachedWhen > 0) {
+      try { remembered = ' &middot; remembered from check ' +
+        new Date(r.cachedWhen).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); }
+      catch (e) { remembered = ' &middot; remembered from an earlier check'; }
+    }
+    var html = '<div class="car ' + cls + '">'
+      + '<div class="top"><span class="trim">' + esc(r.trim) + '</span>'
+      + '<span class="price">' + esc(gbp(r.price)) + '</span></div>'
+      + '<div class="meta">VIN &hellip;' + esc(r.vinTail)
+      + (r.plate ? ' &middot; ' + esc(r.plate) : '')
+      + (r.regDate ? ' &middot; first reg ' + esc(r.regDate) : '')
+      + demo + remembered + '</div>'
+      + '<span class="badge ' + cls + '">' + label + '</span>'
+      + '<div class="pickup">' + esc(r.pickup) + '</div>'
+      + '<a href="' + esc(r.url) + '">Open order page</a>'
+      + '</div>';
+    document.getElementById('results').insertAdjacentHTML('beforeend', html);
+  }
+  function savePc() {
+    var msg = document.getElementById('pcMsg');
+    if (!window.Android || !window.Android.setPostcode) { msg.textContent = 'Preview only.'; return; }
+    var v = document.getElementById('pcInput').value;
+    if (window.Android.setPostcode(v)) {
+      var norm = v.trim().toUpperCase();
+      document.getElementById('pc').textContent = norm;
+      document.getElementById('pcInput').value = norm;
+      msg.textContent = 'Saved. Manual and automatic checks now use ' + norm + '.';
+    } else {
+      msg.textContent = 'That does not look like a UK postcode - not saved.';
+    }
+  }
+  if (window.Android && window.Android.getPostcode) {
+    var pc0 = window.Android.getPostcode();
+    document.getElementById('pc').textContent = pc0;
+    document.getElementById('pcInput').value = pc0;
+  }
+  function demo() {
+    busy(true); clearResults();
+    renderHistory({runs:[
+      {ts: Date.now()-28800000, postcode:'RG24 9RE', source:'auto', fresh:14, review:2, notavail:11, errors:1, cached:0},
+      {ts: Date.now()-3600000, postcode:'RG24 9RE', source:'manual', fresh:4, review:1, notavail:3, errors:0, cached:10}],
+      cars:[
+      {carKey:'1', vinTail:'NC123456', plate:'MC26 WVK', regDate:'22 Jun 2026', trim:'Model Y Long Range AWD',
+       price:49990, demo:false, miles:0, state:'review', ts: Date.now()-3600000, postcode:'RG24 9RE'},
+      {carKey:'2', vinTail:'NC654321', plate:'', regDate:'', trim:'Model Y RWD',
+       price:44990, demo:true, miles:2380, state:'no', ts: Date.now()-3600000, postcode:'RG24 9RE'},
+      {carKey:'3', vinTail:'NC999999', plate:'', regDate:'', trim:'Model Y Long Range RWD',
+       price:46990, demo:false, miles:0, state:'error', ts: Date.now()-28800000, postcode:'RG24 9RE'}]});
+    setStatus('Preview with sample data - in the app this shows live results.');
+    addResult({trim:'Model Y Long Range AWD', price:49990, demo:false, miles:0, vinTail:'NC123456',
+      url:'https://www.tesla.com/en_GB/my/order/example', state:'review',
+      plate:'MC26 WVK', regDate:'22 Jun 2026',
+      pickup:'Tesla Park Royal\nAvailable for pickup at your selected location'});
+    addResult({trim:'Model Y RWD', price:44990, demo:true, miles:2380, vinTail:'NC654321',
+      url:'https://www.tesla.com/en_GB/my/order/example2', state:'no',
+      pickup:'This vehicle is not available for your registration postal code. Update your postcode or choose a different vehicle.'});
+    addResult({trim:'Model Y Performance', price:57990, demo:false, miles:0, vinTail:'NC777777',
+      url:'https://www.tesla.com/en_GB/my/order/example4', state:'review',
+      pickup:'Tesla Belfast, Northern Ireland\nPickup location: Boucher Road, Belfast'});
+    addResult({trim:'Model Y Long Range RWD', price:46990, demo:false, miles:0, vinTail:'NC999999',
+      url:'https://www.tesla.com/en_GB/my/order/example3', state:'error',
+      pickup:'(no Pickup Location section found)'});
+    addResult({trim:'Model Y RWD', price:43990, demo:false, miles:0, vinTail:'NC555555',
+      url:'https://www.tesla.com/en_GB/my/order/example5', state:'no', cachedWhen: Date.now()-7200000,
+      pickup:'This vehicle is not available for your registration postal code. Update your postcode or choose a different vehicle.'});
+    busy(false);
+  }
+  var STATES_HIST = { no: 'NOT AVAILABLE', review: 'REVIEW', error: 'COULD NOT CHECK' };
+  function fmtDay(ts) {
+    try { return new Date(ts).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); }
+    catch (e) { return ''; }
+  }
+  function renderHistory(data) {
+    var cars = (data && data.cars) || [], runs = (data && data.runs) || [];
+    var hc = document.getElementById('histCars');
+    if (!cars.length) {
+      hc.innerHTML = '<div class="runLine">No recorded cars yet - run a check.</div>';
+    } else {
+      var h = '';
+      for (var i = 0; i < cars.length; i++) {
+        var c = cars[i];
+        var ident = c.plate ? esc(c.plate) : 'VIN ...' + esc(c.vinTail || '');
+        h += '<div class="histCar"><span class="l">' + esc(c.trim || 'Model Y')
+           + ' &middot; ' + esc(gbp(c.price)) + '<br><span class="meta">' + ident
+           + (c.regDate ? ' &middot; first reg ' + esc(c.regDate) : '') + '</span></span>'
+           + '<span class="r">' + esc(STATES_HIST[c.state] || c.state) + '<br>' + esc(fmtDay(c.ts)) + '</span></div>';
+      }
+      hc.innerHTML = h;
+    }
+    var hr = document.getElementById('histRuns'), rh = '';
+    for (var j = 0; j < runs.length; j++) {
+      var r = runs[j];
+      rh += '<div class="runLine">' + esc(fmtDay(r.ts)) + ' &middot; ' + esc(r.source)
+          + ' &middot; ' + r.review + ' review, ' + r.notavail + ' not available, '
+          + r.errors + ' not checked' + (r.cached ? ', ' + r.cached + ' from memory' : '')
+          + ' &middot; ' + esc(r.postcode) + '</div>';
+    }
+    hr.innerHTML = rh;
+  }
+  var curSort = 'ts';
+  function loadHistory(sort) {
+    curSort = sort || curSort;
+    for (var k of ['sortTs','sortPrice','sortState']) {
+      document.getElementById(k).className = '';
+    }
+    document.getElementById(curSort === 'price' ? 'sortPrice' : curSort === 'state' ? 'sortState' : 'sortTs').className = 'active';
+    if (window.Android && window.Android.getHistory) {
+      try { renderHistory(JSON.parse(window.Android.getHistory(curSort))); } catch (e) {}
+    }
+  }
+  function refreshAuto() {
+    if (!window.Android || !window.Android.getAutoStatus) { return; }
+    try {
+      document.getElementById('autoLine').textContent = 'Automatic checks: ' + window.Android.getAutoStatus();
+      var paused = window.Android.isAutoPaused && window.Android.isAutoPaused();
+      document.getElementById('resumeBtn').style.display = paused ? '' : 'none';
+    } catch (e) {}
+  }
+  function resumeAuto() {
+    if (window.Android && window.Android.resumeAutoChecks) { window.Android.resumeAutoChecks(); }
+    refreshAuto();
+  }
+  refreshAuto();
+  loadHistory('ts');
+  if (location.search.indexOf('demo') >= 0) { demo(); }
+  if (location.search.indexOf('checking') >= 0) {
+    busy(true); setStatus('Checking car 3 of 12...');
+  }
+  if (location.search.indexOf('paused') >= 0) {
+    document.getElementById('autoLine').textContent = 'Automatic checks: Paused 5 Nov, 20:14 - Tesla refused access (HTTP 403)';
+    document.getElementById('resumeBtn').style.display = '';
+    setStatus('Tesla refused the inventory request (HTTP 403 Access Denied). Automatic checks are paused - use Resume automatic checks when you want to try again.');
+  }
+</script>
+</body>
+</html>
