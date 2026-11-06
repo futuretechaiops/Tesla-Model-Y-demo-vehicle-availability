@@ -1,5 +1,5 @@
 // Tesla Model Y pickup check: opens Edge/Chrome, lists new Model Y, opens each car, reports pickup for a postcode.
-// Every run writes tesla-log.txt (all output + any error) next to the exe; a failure also saves tesla-error.png.
+// Files next to the exe: tesla-log.txt (every run), tesla-error.png (on failure), tesla-results.json, tesla-db.json (car database).
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +9,8 @@ const readline = require('readline');
 const DIR = process.pkg ? path.dirname(process.execPath) : __dirname;
 const LOG = path.join(DIR, 'tesla-log.txt');
 const SHOT = path.join(DIR, 'tesla-error.png');
+const DBF = path.join(DIR, 'tesla-db.json');
+const RECHECK_MS = 24 * 3600 * 1000; // an "unavailable" answer is trusted for 24h, then re-checked
 const stamp = () => new Date().toISOString();
 const write = (s) => { try { fs.appendFileSync(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
 try { fs.writeFileSync(LOG, ''); } catch (e) { /* ignore */ }
@@ -16,6 +18,13 @@ const out = console.log, err = console.error;
 console.log = (...a) => { write(`[${stamp()}] ${a.join(' ')}`); out(...a); };
 console.error = (...a) => { write(`[${stamp()}] ERROR ${a.join(' ')}`); err(...a); };
 write(`Run started ${stamp()}\nOS: ${os.type()} ${os.release()} ${os.arch()} | Node: ${process.version} | Folder: ${DIR}\nArgs: ${process.argv.slice(2).join(' ')}\n`);
+
+// Car database: key = postcode|VIN (Tesla's unique vehicle id) -> { status, price, url, firstSeen, lastChecked }
+let db = {};
+try { db = JSON.parse(fs.readFileSync(DBF, 'utf8')); } catch (e) {
+  if (e.code !== 'ENOENT') { try { fs.renameSync(DBF, DBF + '.bak'); } catch (x) { /* ignore */ } console.log('tesla-db.json was unreadable, moved to tesla-db.json.bak and starting fresh'); }
+}
+const saveDb = () => fs.writeFileSync(DBF, JSON.stringify(db, null, 2));
 
 const BROWSERS = [
   process.env.BROWSER_PATH,
@@ -30,9 +39,34 @@ const ask = (q) => new Promise((r) => { const i = readline.createInterface({ inp
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let page;
 
+// 'unavailable' = Tesla says no; 'available' = page confirms OUR postcode and shows no error; anything else = 'unknown'.
+// The order page first shows a postcode form ("Required Submit") before it finishes loading, so absence of the error is not enough.
+function classify(text, pc) {
+  if (NO_PICKUP.test(text)) return 'unavailable';
+  const flat = text.replace(/\s/g, '').toUpperCase();
+  if (flat.includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(text)) return 'available';
+  return 'unknown';
+}
+
+async function readPickup(url, pc) {
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => document.body.innerText.includes('Pickup Location'), { timeout: 30000 });
+  // wait for the page to settle on a decisive answer; if it never does, classify() reports 'unknown'
+  await page.waitForFunction((pc) => {
+    const t = document.body.innerText, s = t.slice(t.indexOf('Pickup Location'));
+    return /not available for your registration postal code/i.test(s) ||
+      (s.replace(/\s/g, '').toUpperCase().includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(s));
+  }, { timeout: 20000 }, pc).catch(() => {});
+  return page.evaluate(() => {
+    const t = document.body.innerText, i = t.indexOf('Pickup Location'), j = t.indexOf('Continue', i);
+    return t.slice(i + 15, j > i ? j : i + 600).trim().replace(/\s+/g, ' ');
+  });
+}
+
 async function main() {
   const def = 'RG24 9RE';
   const postcode = (process.argv[2] || (await ask(`Registration postcode [${def}]: `)) || def).trim().toUpperCase();
+  const pc = postcode.replace(/\s/g, '');
   console.log('Postcode:', postcode);
   const exe = BROWSERS.find((p) => fs.existsSync(p));
   if (!exe) throw new Error('No Edge/Chrome found. Set BROWSER_PATH to its .exe');
@@ -54,27 +88,30 @@ async function main() {
   console.log(`\nFound ${cars.length} Model Y listings. Checking pickup for ${postcode}...\n`);
   const rows = [];
   for (const [n, c] of cars.entries()) {
+    const key = `${pc}|${c.VIN}`;
     const url = `https://www.tesla.com/en_GB/my/order/${c.VIN}?titleStatus=new&redirect=no&postal=${encodeURIComponent(postcode)}#overview`;
-    let pickup;
-    try {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-      await page.waitForFunction(() => document.body.innerText.includes('Pickup Location'), { timeout: 30000 });
-      pickup = await page.evaluate(() => {
-        const t = document.body.innerText, i = t.indexOf('Pickup Location'), j = t.indexOf('Continue', i);
-        return t.slice(i + 15, j > i ? j : i + 400).trim().replace(/\s+/g, ' ');
-      });
-    } catch (e) {
-      pickup = 'ERROR: ' + e.message.split('\n')[0];
-      write(`  page error for ${url}\n  ${e.stack}`);
+    const known = db[key];
+    let status, pickup = '', cached = false;
+    if (known && known.status === 'unavailable' && Date.now() - Date.parse(known.lastChecked) < RECHECK_MS) {
+      status = 'unavailable'; cached = true; // already checked recently: skip the page visit
+    } else {
+      for (let attempt = 1; attempt <= 3 && status !== 'available' && status !== 'unavailable'; attempt++) {
+        try { pickup = await readPickup(url, pc); status = classify(pickup, pc); }
+        catch (e) { status = 'unknown'; pickup = 'ERROR: ' + e.message.split('\n')[0]; write(`  attempt ${attempt} failed for ${url}\n  ${e.stack}`); }
+        if (status === 'unknown') write(`  attempt ${attempt} unclear (${c.VIN}): ${pickup}`);
+      }
+      if (status !== 'unknown') db[key] = { status, price: c.TotalPrice, url, firstSeen: known ? known.firstSeen : stamp(), lastChecked: stamp() };
+      saveDb(); // unknown answers are never stored, so they are retried next run
     }
-    const ok = !pickup.startsWith('ERROR') && !NO_PICKUP.test(pickup);
-    rows.push({ trim: c.TrimName, price: c.TotalPrice, demo: !!c.IsDemo, miles: c.Odometer, url, ok, pickup });
-    console.log(`[${n + 1}/${cars.length}] ${ok ? 'AVAILABLE' : 'no       '}  ${c.TrimName}  £${c.TotalPrice}${c.IsDemo ? ' (demo ' + c.Odometer + ' mi)' : ''}  ${pickup.startsWith('ERROR') ? pickup : ''}`);
+    rows.push({ vin: c.VIN, trim: c.TrimName, price: c.TotalPrice, demo: !!c.IsDemo, miles: c.Odometer, url, status, cached, pickup });
+    const label = { available: 'AVAILABLE', unavailable: 'no       ', unknown: 'UNSURE   ' }[status];
+    console.log(`[${n + 1}/${cars.length}] ${label}  ${c.TrimName}  £${c.TotalPrice}${c.IsDemo ? ' (demo ' + c.Odometer + ' mi)' : ''}${cached ? '  (checked earlier)' : ''}`);
   }
   await browser.close();
 
-  const good = rows.filter((r) => r.ok);
-  console.log(`\n=== ${good.length} of ${rows.length} can be registered to ${postcode} ===`);
+  const good = rows.filter((r) => r.status === 'available');
+  const unsure = rows.filter((r) => r.status === 'unknown');
+  console.log(`\n=== ${good.length} of ${rows.length} can be registered to ${postcode}${unsure.length ? ' (' + unsure.length + ' unsure - see tesla-log.txt)' : ''} ===`);
   good.forEach((r) => console.log(`- ${r.trim} £${r.price}\n  ${r.url}\n  ${r.pickup}`));
   fs.writeFileSync(path.join(DIR, 'tesla-results.json'), JSON.stringify(rows, null, 2));
   console.log('\nFull results saved to tesla-results.json');
