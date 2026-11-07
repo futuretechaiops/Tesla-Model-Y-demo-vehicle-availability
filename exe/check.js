@@ -1,6 +1,7 @@
 // Tesla Model Y pickup check: opens Edge/Chrome, lists new Model Y, opens each car, TYPES the postcode into the
 // order page's "Registration Postcode" form, and reports pickup. (Tesla ignores a postcode in the URL.)
-// Files next to the exe: tesla-log.txt (every run), tesla-error.png (on failure), tesla-results.json, tesla-db.json (car database).
+// Files next to the exe: tesla-log.txt (every run), tesla-error.png (on failure), tesla-debug.png (first unclear car),
+// tesla-results.json, tesla-db.json (car database).
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
 const os = require('os');
@@ -10,6 +11,7 @@ const readline = require('readline');
 const DIR = process.pkg ? path.dirname(process.execPath) : __dirname;
 const LOG = path.join(DIR, 'tesla-log.txt');
 const SHOT = path.join(DIR, 'tesla-error.png');
+const DEBUG_SHOT = path.join(DIR, 'tesla-debug.png');
 const DBF = path.join(DIR, 'tesla-db.json');
 const PROFILE = path.join(os.tmpdir(), 'tesla-check-' + Date.now()); // fresh profile each run: a stuck Edge from an earlier run cannot block this one
 const RECHECK_MS = 24 * 3600 * 1000; // an "unavailable" answer is trusted for 24h, then re-checked
@@ -40,7 +42,10 @@ const BROWSERS = [
 const NO_PICKUP = /not available for your registration postal code/i;
 const ask = (q) => new Promise((r) => { const i = readline.createInterface({ input: process.stdin, output: process.stdout }); i.question(q, (a) => { i.close(); r(a); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let page, browser;
+let page, browser, debugShotTaken = false;
+
+// UK postcodes always end in a 3-character inward code; Tesla's form wants the space ("BR6 9JF"), so add it if missing.
+const formatPostcode = (p) => { const c = p.replace(/\s/g, '').toUpperCase(); return c.length > 3 ? c.slice(0, -3) + ' ' + c.slice(-3) : c; };
 
 // An answer is only trusted when the page echoes OUR postcode ("Showing options for CV3 4HD") and the entry form is gone.
 // Otherwise (blank postcode, form still showing, page still loading) the result is 'unknown' and gets retried.
@@ -56,21 +61,31 @@ function settled(pc) {
   return s.replace(/\s/g, '').toUpperCase().includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(s);
 }
 
+// Fill in the postcode form if the page is showing it. Tesla remembers the postcode after the first car, so later cars skip this.
+async function enterPostcode(postcode, pc) {
+  const box = await page.waitForSelector('::-p-aria(Registration Postcode)', { timeout: 5000 }).catch(() => null);
+  if (!box) { write('  postcode box not shown (already remembered or page differs)'); return; }
+  await box.click({ clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await box.type(postcode, { delay: 60 });
+  write(`  typed postcode, box now contains: "${await box.evaluate((el) => el.value)}"`);
+  await page.keyboard.press('Enter');
+  if (await page.waitForFunction(settled, { timeout: 6000 }, pc).then(() => true).catch(() => false)) return;
+  // Enter did nothing: click the Submit button that sits next to the postcode box (not just the first Submit on the page)
+  const btn = (await box.evaluateHandle((el) => {
+    for (let a = el, i = 0; a && i < 8; a = a.parentElement, i++) {
+      const b = [...a.querySelectorAll('button')].find((x) => /submit/i.test((x.innerText || '') + (x.getAttribute('aria-label') || '')));
+      if (b) return b;
+    }
+    return null;
+  })).asElement();
+  if (btn) { write('  Enter did not submit, clicking Submit button'); await btn.click(); } else write('  no Submit button found next to the box');
+}
+
 async function readPickup(url, pc, postcode) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => document.body.innerText.includes('Pickup Location'), { timeout: 30000 });
-  // The postcode box lives in the page's shadow DOM; find it by its accessible name.
-  const box = await page.waitForSelector('::-p-aria(Registration Postcode)', { timeout: 5000 }).catch(() => null);
-  if (box) {
-    await box.click({ clickCount: 3 });
-    await box.type(postcode, { delay: 50 });
-    await page.keyboard.press('Enter');
-    const done = await page.waitForFunction(settled, { timeout: 6000 }, pc).then(() => true).catch(() => false);
-    if (!done) { // Enter did nothing: click the Submit button instead
-      const btn = await page.$('::-p-aria(Submit)');
-      if (btn) await btn.click();
-    }
-  }
+  await enterPostcode(postcode, pc);
   await page.waitForFunction(settled, { timeout: 15000 }, pc).catch(() => {});
   return page.evaluate(() => {
     const t = document.body.innerText, i = t.indexOf('Pickup Location'), j = t.indexOf('Continue', i);
@@ -80,7 +95,7 @@ async function readPickup(url, pc, postcode) {
 
 async function main() {
   const def = 'RG24 9RE';
-  const postcode = (process.argv[2] || (await ask(`Registration postcode [${def}]: `)) || def).trim().toUpperCase();
+  const postcode = formatPostcode(process.argv[2] || (await ask(`Registration postcode [${def}]: `)) || def);
   const pc = postcode.replace(/\s/g, '');
   console.log('Postcode:', postcode);
   const exe = BROWSERS.find((p) => fs.existsSync(p));
@@ -114,7 +129,10 @@ async function main() {
       for (let attempt = 1; attempt <= 3 && status !== 'available' && status !== 'unavailable'; attempt++) {
         try { pickup = await readPickup(url, pc, postcode); status = classify(pickup, pc); }
         catch (e) { status = 'unknown'; pickup = 'ERROR: ' + e.message.split('\n')[0]; write(`  attempt ${attempt} failed for ${url}\n  ${e.stack}`); }
-        if (status === 'unknown') write(`  attempt ${attempt} unclear (${c.VIN}): ${pickup}`);
+        if (status === 'unknown') {
+          write(`  attempt ${attempt} unclear (${c.VIN}): ${pickup}`);
+          if (!debugShotTaken) { debugShotTaken = true; try { await page.screenshot({ path: DEBUG_SHOT }); write('  saved tesla-debug.png'); } catch (x) { /* ignore */ } }
+        }
       }
       if (status !== 'unknown') db[key] = { v: DB_VERSION, status, price: c.TotalPrice, url, firstSeen: fresh ? known.firstSeen : stamp(), lastChecked: stamp() };
       saveDb(); // unknown answers are never stored, so they are retried next run
