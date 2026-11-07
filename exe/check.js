@@ -1,4 +1,5 @@
-// Tesla Model Y pickup check: opens Edge/Chrome, lists new Model Y, opens each car, reports pickup for a postcode.
+// Tesla Model Y pickup check: opens Edge/Chrome, lists new Model Y, opens each car, TYPES the postcode into the
+// order page's "Registration Postcode" form, and reports pickup. (Tesla ignores a postcode in the URL.)
 // Files next to the exe: tesla-log.txt (every run), tesla-error.png (on failure), tesla-results.json, tesla-db.json (car database).
 const puppeteer = require('puppeteer-core');
 const fs = require('fs');
@@ -12,6 +13,7 @@ const SHOT = path.join(DIR, 'tesla-error.png');
 const DBF = path.join(DIR, 'tesla-db.json');
 const PROFILE = path.join(os.tmpdir(), 'tesla-check-' + Date.now()); // fresh profile each run: a stuck Edge from an earlier run cannot block this one
 const RECHECK_MS = 24 * 3600 * 1000; // an "unavailable" answer is trusted for 24h, then re-checked
+const DB_VERSION = 2; // entries written by older versions (postcode never entered) are ignored
 const stamp = () => new Date().toISOString();
 const write = (s) => { try { fs.appendFileSync(LOG, s + '\n'); } catch (e) { /* log folder not writable: keep going */ } };
 try { fs.writeFileSync(LOG, ''); } catch (e) { /* ignore */ }
@@ -20,7 +22,7 @@ console.log = (...a) => { write(`[${stamp()}] ${a.join(' ')}`); out(...a); };
 console.error = (...a) => { write(`[${stamp()}] ERROR ${a.join(' ')}`); err(...a); };
 write(`Run started ${stamp()}\nOS: ${os.type()} ${os.release()} ${os.arch()} | Node: ${process.version} | Folder: ${DIR}\nArgs: ${process.argv.slice(2).join(' ')}\n`);
 
-// Car database: key = postcode|VIN (Tesla's unique vehicle id) -> { status, price, url, firstSeen, lastChecked }
+// Car database: key = postcode|VIN (Tesla's unique vehicle id) -> { v, status, price, url, firstSeen, lastChecked }
 let db = {};
 try { db = JSON.parse(fs.readFileSync(DBF, 'utf8')); } catch (e) {
   if (e.code !== 'ENOENT') { try { fs.renameSync(DBF, DBF + '.bak'); } catch (x) { /* ignore */ } console.log('tesla-db.json was unreadable, moved to tesla-db.json.bak and starting fresh'); }
@@ -40,24 +42,36 @@ const ask = (q) => new Promise((r) => { const i = readline.createInterface({ inp
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let page, browser;
 
-// 'unavailable' = Tesla says no; 'available' = page confirms OUR postcode and shows no error; anything else = 'unknown'.
-// The order page first shows a postcode form ("Required Submit") before it finishes loading, so absence of the error is not enough.
+// An answer is only trusted when the page echoes OUR postcode ("Showing options for CV3 4HD") and the entry form is gone.
+// Otherwise (blank postcode, form still showing, page still loading) the result is 'unknown' and gets retried.
 function classify(text, pc) {
-  if (NO_PICKUP.test(text)) return 'unavailable';
-  const flat = text.replace(/\s/g, '').toUpperCase();
-  if (flat.includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(text)) return 'available';
-  return 'unknown';
+  const echoed = text.replace(/\s/g, '').toUpperCase().includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(text);
+  if (!echoed) return 'unknown';
+  return NO_PICKUP.test(text) ? 'unavailable' : 'available';
 }
 
-async function readPickup(url, pc) {
+// runs inside the page: true once the Pickup Location section shows our postcode and no entry form
+function settled(pc) {
+  const t = document.body.innerText, s = t.slice(t.indexOf('Pickup Location'));
+  return s.replace(/\s/g, '').toUpperCase().includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(s);
+}
+
+async function readPickup(url, pc, postcode) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => document.body.innerText.includes('Pickup Location'), { timeout: 30000 });
-  // wait for the page to settle on a decisive answer; if it never does, classify() reports 'unknown'
-  await page.waitForFunction((pc) => {
-    const t = document.body.innerText, s = t.slice(t.indexOf('Pickup Location'));
-    return /not available for your registration postal code/i.test(s) ||
-      (s.replace(/\s/g, '').toUpperCase().includes('SHOWINGOPTIONSFOR' + pc) && !/Required\s*Submit/i.test(s));
-  }, { timeout: 20000 }, pc).catch(() => {});
+  // The postcode box lives in the page's shadow DOM; find it by its accessible name.
+  const box = await page.waitForSelector('::-p-aria(Registration Postcode)', { timeout: 5000 }).catch(() => null);
+  if (box) {
+    await box.click({ clickCount: 3 });
+    await box.type(postcode, { delay: 50 });
+    await page.keyboard.press('Enter');
+    const done = await page.waitForFunction(settled, { timeout: 6000 }, pc).then(() => true).catch(() => false);
+    if (!done) { // Enter did nothing: click the Submit button instead
+      const btn = await page.$('::-p-aria(Submit)');
+      if (btn) await btn.click();
+    }
+  }
+  await page.waitForFunction(settled, { timeout: 15000 }, pc).catch(() => {});
   return page.evaluate(() => {
     const t = document.body.innerText, i = t.indexOf('Pickup Location'), j = t.indexOf('Continue', i);
     return t.slice(i + 15, j > i ? j : i + 600).trim().replace(/\s+/g, ' ');
@@ -90,18 +104,19 @@ async function main() {
   const rows = [];
   for (const [n, c] of cars.entries()) {
     const key = `${pc}|${c.VIN}`;
-    const url = `https://www.tesla.com/en_GB/my/order/${c.VIN}?titleStatus=new&redirect=no&postal=${encodeURIComponent(postcode)}#overview`;
+    const url = `https://www.tesla.com/en_GB/my/order/${c.VIN}?titleStatus=new&redirect=no#overview`;
     const known = db[key];
+    const fresh = known && known.v === DB_VERSION;
     let status, pickup = '', cached = false;
-    if (known && known.status === 'unavailable' && Date.now() - Date.parse(known.lastChecked) < RECHECK_MS) {
+    if (fresh && known.status === 'unavailable' && Date.now() - Date.parse(known.lastChecked) < RECHECK_MS) {
       status = 'unavailable'; cached = true; // already checked recently: skip the page visit
     } else {
       for (let attempt = 1; attempt <= 3 && status !== 'available' && status !== 'unavailable'; attempt++) {
-        try { pickup = await readPickup(url, pc); status = classify(pickup, pc); }
+        try { pickup = await readPickup(url, pc, postcode); status = classify(pickup, pc); }
         catch (e) { status = 'unknown'; pickup = 'ERROR: ' + e.message.split('\n')[0]; write(`  attempt ${attempt} failed for ${url}\n  ${e.stack}`); }
         if (status === 'unknown') write(`  attempt ${attempt} unclear (${c.VIN}): ${pickup}`);
       }
-      if (status !== 'unknown') db[key] = { status, price: c.TotalPrice, url, firstSeen: known ? known.firstSeen : stamp(), lastChecked: stamp() };
+      if (status !== 'unknown') db[key] = { v: DB_VERSION, status, price: c.TotalPrice, url, firstSeen: fresh ? known.firstSeen : stamp(), lastChecked: stamp() };
       saveDb(); // unknown answers are never stored, so they are retried next run
     }
     rows.push({ vin: c.VIN, trim: c.TrimName, price: c.TotalPrice, demo: !!c.IsDemo, miles: c.Odometer, url, status, cached, pickup });
